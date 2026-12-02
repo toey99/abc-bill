@@ -165,6 +165,15 @@
                             <label class="text-xs text-gray-600 whitespace-nowrap">ราคา:</label>
                             <input type="number" id="input-travel-amount" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-1.5 border text-sm" placeholder="0">
                         </div>
+                        <!-- แจกแจงรายวัน -->
+                        <div class="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-sky-700">แจกแจงรายวัน (ถ้ามีหลายวัน)</span>
+                                <button type="button" id="btn-add-travel-day" class="text-xs font-semibold text-sky-700 hover:text-sky-900 border border-sky-300 rounded px-2 py-0.5 bg-white">+ เพิ่มวัน</button>
+                            </div>
+                            <div id="travel-days" class="mt-2 space-y-1.5"></div>
+                            <p class="text-[11px] text-sky-700/80 mt-1">เลือกวันที่ แล้วพิมพ์ยอดของวันนั้น เช่น <b>1800+1800</b> ระบบรวมยอดให้เองและแสดงรายละเอียดบนบิล</p>
+                        </div>
                     </div>
 
                     <!-- Item 3: Others -->
@@ -512,6 +521,81 @@
                 pp: r.querySelector('.cust-pp').value.trim()
             })).filter(c => c.en || c.cn || c.pp);
         }
+        // ===== Travel fee: per-day breakdown (e.g. 24/11 1800+1800, 25/11 1800+1800, 27/11 700) =====
+        function travelDayRowHtml() {
+            return `
+                <div class="travel-day-row grid grid-cols-[auto_1fr_auto_auto] gap-1.5 items-center">
+                    <input type="date" class="td-date block rounded-md border-gray-300 shadow-sm p-1.5 border text-sm bg-white">
+                    <input type="text" inputmode="text" class="td-amounts block w-full min-w-0 rounded-md border-gray-300 shadow-sm p-1.5 border text-sm font-mono bg-white" placeholder="1800+1800">
+                    <span class="td-sum text-xs font-bold text-sky-800 whitespace-nowrap min-w-[3.5rem] text-right"></span>
+                    <button type="button" class="td-del text-gray-400 hover:text-red-600 px-1 text-lg leading-none" title="ลบ">×</button>
+                </div>`;
+        }
+        function nextDayISO(iso) {
+            const [y, m, d] = iso.split('-').map(Number);
+            const t = new Date(y, m - 1, d + 1);
+            return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+        }
+        function addTravelDayRow(focus = true, dateISO = '', amounts = '') {
+            const list = document.getElementById('travel-days');
+            const prev = list.lastElementChild ? list.lastElementChild.querySelector('.td-date').value : '';
+            list.insertAdjacentHTML('beforeend', travelDayRowHtml());
+            const row = list.lastElementChild;
+            row.querySelector('.td-date').value = dateISO || (prev ? nextDayISO(prev) : document.getElementById('input-date').value);
+            row.querySelector('.td-amounts').value = amounts;
+            row.querySelectorAll('input').forEach(i => { i.addEventListener('input', updateBill); i.addEventListener('change', updateBill); });
+            row.querySelector('.td-del').addEventListener('click', () => { row.remove(); updateBill(); });
+            const sel = document.getElementById('input-travel-type');
+            if (sel.value === 'none') sel.value = 'transport';
+            if (focus) row.querySelector('.td-amounts').focus();
+        }
+        // "1800+1800" / "1,800 1,800" -> [180000, 180000] (satang)
+        function parseAmountParts(text) {
+            return String(text).replace(/,/g, '').split(/[^0-9.]+/).map(parseFloat)
+                .filter(n => !isNaN(n) && n > 0).map(n => Math.round(n * 100));
+        }
+        function getTravelDays() {
+            const days = [...document.querySelectorAll('#travel-days .travel-day-row')].map(r => {
+                const parts = parseAmountParts(r.querySelector('.td-amounts').value);
+                const cents = parts.reduce((a, b) => a + b, 0);
+                r.querySelector('.td-sum').innerText = parts.length ? '= ' + (cents / 100).toLocaleString() : '';
+                return { date: r.querySelector('.td-date').value, parts, cents };
+            }).filter(d => d.parts.length);
+            return days.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+        }
+        function formatDateShort(iso) {
+            if (!iso) return '-';
+            const [y, m, d] = iso.split('-');
+            return `${d}/${m}/${y}`;
+        }
+        const fmtPart = (cents) => (cents / 100).toLocaleString(undefined, {maximumFractionDigits: 2});
+        // breakdown box shown under the travel line on the bill; rows always add up to lineCents
+        function travelDaysHtml(days, lineCents, symbol) {
+            const net = days.reduce((a, d) => a + d.cents, 0);
+            const scaled = net !== lineCents;      // +3% bill: show grossed-up amount per day
+            let shown = days.map(d => scaled ? Math.round(d.cents * lineCents / net) : d.cents);
+            shown[shown.length - 1] += lineCents - shown.reduce((a, b) => a + b, 0);
+            const rows = days.map((d, i) => `
+                <tr>
+                    <td class="border border-gray-200 px-3 py-1 whitespace-nowrap">${formatDateShort(d.date)}</td>
+                    <td class="border border-gray-200 px-3 py-1 text-gray-700">${!scaled && d.parts.length > 1 ? d.parts.map(fmtPart).join(' + ') : ''}</td>
+                    <td class="border border-gray-200 px-3 py-1 text-right font-semibold whitespace-nowrap">${symbol} ${fmtMoney(shown[i] / 100)}</td>
+                </tr>`).join('');
+            return `
+                <div class="mt-3 text-sm">
+                    <table class="border-collapse border border-gray-200 bg-gray-50">
+                        <thead>
+                            <tr class="text-xs text-gray-600">
+                                <th class="border border-gray-200 px-3 py-1 text-left font-semibold">วันที่ (Date) 日期</th>
+                                <th class="border border-gray-200 px-3 py-1 text-left font-semibold">รายละเอียด (Detail) 明细</th>
+                                <th class="border border-gray-200 px-3 py-1 text-right font-semibold">จำนวนเงิน (Amount) 金额</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        }
+
         const esc = (t) => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
         const nameHtml = (c) => `<span class="font-semibold">${esc(c.en)}</span>${c.cn ? ` <span class="text-gray-700">[${esc(c.cn)}]</span>` : ''}`;
         const personsLabel = (n) => `${n} ท่าน (${n} person${n > 1 ? 's' : ''} / 共${n}人)`;
@@ -641,10 +725,17 @@
 
             // Item 2: Travel
             const travelType = document.getElementById('input-travel-type').value;
-            const travelAmount = parseFloat(document.getElementById('input-travel-amount').value) || 0;
+            const travelDays = getTravelDays();
+            const travelAmountEl = document.getElementById('input-travel-amount');
+            if (travelDays.length) {   // total comes from the daily breakdown
+                travelAmountEl.value = travelDays.reduce((a, d) => a + d.cents, 0) / 100;
+            }
+            travelAmountEl.readOnly = travelDays.length > 0;
+            travelAmountEl.classList.toggle('bg-gray-100', travelDays.length > 0);
+            const travelAmount = parseFloat(travelAmountEl.value) || 0;
             if (travelType !== 'none') {
                 const tData = travelData[travelType];
-                items.push({ title: tData.th_en, sub: tData.zh, extra: '', amount: travelAmount });
+                items.push({ title: tData.th_en, sub: tData.zh, extra: '', amount: travelAmount, days: travelDays });
             }
 
             // Item 3: Others
@@ -681,6 +772,7 @@
                         <p class="font-bold text-gray-800">${it.title}</p>
                         <p class="text-sm text-gray-600 mt-1">${it.sub}</p>
                         ${it.extra}
+                        ${it.days && it.days.length ? travelDaysHtml(it.days, showCents[i], currencySymbol) : ''}
                     </td>
                     <td class="border border-gray-400 px-4 py-4 text-right font-bold text-lg align-top">
                         ${currencySymbol} ${fmtMoney(showCents[i] / 100)}
@@ -729,6 +821,7 @@
         document.getElementById('input-doc-type').addEventListener('change', generateDocNo);
         document.getElementById('input-date').addEventListener('change', generateDocNo);
         document.getElementById('btn-add-customer').addEventListener('click', () => addCustomerRow(true));
+        document.getElementById('btn-add-travel-day').addEventListener('click', () => addTravelDayRow(true));
         document.getElementById('btn-regen').addEventListener('click', () => { commitDocNo(); generateDocNo(); });
 
         inputIds.forEach(id => {
