@@ -56,12 +56,12 @@
         }
     </style>
 </head>
-<body class="p-4 md:p-8">
+<body class="p-4 md:p-8 pb-24 lg:pb-8">
 
     <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
         
         <!-- ส่วนควบคุม (Input Form) -->
-        <div class="lg:col-span-4 space-y-6 no-print bg-white p-6 rounded-xl shadow-sm h-fit sticky top-8 overflow-y-auto max-h-[90vh]">
+        <div id="form-panel" class="lg:col-span-4 space-y-6 no-print bg-white p-4 lg:p-6 rounded-xl shadow-sm h-fit lg:sticky lg:top-8 lg:overflow-y-auto lg:max-h-[90vh]">
             <h2 class="text-xl font-bold text-gray-800 border-b pb-2">กำหนดข้อมูลเอกสาร</h2>
             
             <div class="space-y-4">
@@ -379,6 +379,12 @@
         </div>
     </div>
 
+
+    <!-- phone: print / preview always within reach -->
+    <div class="no-print lg:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 border-t border-gray-200 shadow-[0_-2px_10px_rgba(0,0,0,.08)] px-3 pt-2 flex gap-2" style="padding-bottom:calc(8px + env(safe-area-inset-bottom))">
+        <button type="button" id="btn-jump" class="flex-1 rounded-lg border border-gray-300 bg-white text-gray-700 font-semibold py-3 text-sm">👁 ดูตัวอย่างบิล</button>
+        <button type="button" onclick="printBill()" class="flex-[1.4] rounded-lg bg-blue-600 text-white font-bold py-3 text-sm">🖨 พิมพ์ / บันทึก PDF</button>
+    </div>
     <script>
         // Data Dictionaries for Dropdowns
         const serviceData = {
@@ -919,6 +925,16 @@
         document.getElementById('input-doc-type').addEventListener('change', generateDocNo);
         document.getElementById('input-date').addEventListener('change', generateDocNo);
         document.getElementById('btn-add-customer').addEventListener('click', () => addCustomerRow(true));
+        // phone bottom bar: jump between the form and the bill preview
+        document.getElementById('btn-jump').addEventListener('click', (e) => {
+            const bill = document.getElementById('bill-ui'), form = document.getElementById('form-panel');
+            const atBill = bill.getBoundingClientRect().top < window.innerHeight * 0.5;
+            (atBill ? form : bill).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        window.addEventListener('scroll', () => {
+            const atBill = document.getElementById('bill-ui').getBoundingClientRect().top < window.innerHeight * 0.5;
+            document.getElementById('btn-jump').textContent = atBill ? '✏️ กลับไปแก้ข้อมูล' : '👁 ดูตัวอย่างบิล';
+        }, { passive: true });
         document.getElementById('input-other-preset').addEventListener('change', (e) => {
             const o = otherPresets[e.target.value];
             if (o) {
