@@ -152,6 +152,11 @@
                             <label class="text-xs text-gray-600 whitespace-nowrap">ราคา:</label>
                             <input type="number" id="input-service-amount" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-purple-500 focus:ring-purple-500 p-1.5 border text-sm" placeholder="0">
                         </div>
+                        <!-- แจกแจงรายคน -->
+                        <div class="person-split hidden mt-2 border-t border-dashed border-gray-300 pt-2" id="split-service-wrap">
+                            <span class="text-xs font-medium text-gray-600">แจกแจงรายคน 按人明细 (ใส่ยอดของแต่ละคน ระบบรวมให้)</span>
+                            <div id="split-service" class="mt-1 space-y-1"></div>
+                        </div>
                     </div>
 
                     <!-- Item 2: Travel -->
@@ -175,16 +180,30 @@
                             <div id="travel-days" class="mt-2 space-y-1.5"></div>
                             <p class="text-[11px] text-sky-700/80 mt-1">เลือกวันที่ แล้วพิมพ์ยอดของวันนั้น เช่น <b>1800+1800</b> ระบบรวมยอดให้เองและแสดงรายละเอียดบนบิล</p>
                         </div>
+                        <!-- แจกแจงรายคน -->
+                        <div class="person-split hidden mt-2 border-t border-dashed border-gray-300 pt-2" id="split-travel-wrap">
+                            <span class="text-xs font-medium text-gray-600">แจกแจงรายคน 按人明细 (ใส่ยอดของแต่ละคน ระบบรวมให้)</span>
+                            <div id="split-travel" class="mt-1 space-y-1"></div>
+                        </div>
                     </div>
 
                     <!-- Item 3: Others -->
                     <div class="border-l-4 border-yellow-500 pl-3 pt-2">
                         <label class="block text-xs font-bold text-yellow-700">3. รายการอื่นๆ (Custom)</label>
+                        <select id="input-other-preset" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-yellow-500 focus:ring-yellow-500 p-2 border bg-white text-sm">
+                            <option value="">-- พิมพ์เอง --</option>
+                            <option value="lao_visa">ค่าธรรมเนียมวีซ่าเพิ่มเติม ณ ด่าน สปป.ลาว</option>
+                        </select>
                         <input type="text" id="input-other-desc-th" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-yellow-500 focus:ring-yellow-500 p-1.5 border text-sm mb-1" placeholder="คำอธิบาย (ไทย)">
                         <input type="text" id="input-other-desc-en" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-yellow-500 focus:ring-yellow-500 p-1.5 border text-sm mb-2" placeholder="Description (English)">
                         <div class="flex items-center gap-2">
                             <label class="text-xs text-gray-600 whitespace-nowrap">ราคา:</label>
                             <input type="number" id="input-other-amount" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-yellow-500 focus:ring-yellow-500 p-1.5 border text-sm" placeholder="0">
+                        </div>
+                        <!-- แจกแจงรายคน -->
+                        <div class="person-split hidden mt-2 border-t border-dashed border-gray-300 pt-2" id="split-other-wrap">
+                            <span class="text-xs font-medium text-gray-600">แจกแจงรายคน 按人明细 (ใส่ยอดของแต่ละคน ระบบรวมให้)</span>
+                            <div id="split-other" class="mt-1 space-y-1"></div>
                         </div>
                     </div>
 
@@ -381,6 +400,15 @@
             }
         };
 
+        // ready-made wording for line 3 (fills the Thai / English boxes; Chinese shows under the line)
+        const otherPresets = {
+            'lao_visa': {
+                th: 'ค่าธรรมเนียมวีซ่าเพิ่มเติม ณ ด่าน สปป.ลาว',
+                en: 'Additional Lao border visa fee',
+                zh: '老挝口岸签证附加费'
+            }
+        };
+
         const travelData = {
             'transport': {
                 th_en: 'ค่าเดินทาง (Transport Fee)',
@@ -526,6 +554,65 @@
                 pp: r.querySelector('.cust-pp').value.trim()
             })).filter(c => c.en || c.cn || c.pp);
         }
+        // ===== Per-person breakdown of a line (shown once there are 2+ customers) =====
+        // One small amount box per customer under each of the three lines. When any box of a line is
+        // filled, that line's price becomes their sum and the bill lists who pays how much.
+        const SPLIT_KEYS = ['service', 'travel', 'other'];
+        let splitSig = null;
+        function renderSplits(customers) {
+            const sig = customers.map(c => c.en + '|' + c.cn).join('\n');
+            if (sig === splitSig) return;
+            splitSig = sig;
+            SPLIT_KEYS.forEach(key => {
+                const box = document.getElementById('split-' + key);
+                const old = [...box.querySelectorAll('input')].map(i => i.value);   // keep what was typed, by position
+                box.innerHTML = customers.length > 1 ? customers.map((c, i) => `
+                    <label class="flex items-center gap-2 text-xs text-gray-700">
+                        <span class="flex-1 truncate">${i + 1}. ${esc(c.en || c.cn || '-')}${c.en && c.cn ? ' ' + esc(c.cn) : ''}</span>
+                        <input type="number" class="sp-amt w-28 rounded-md border-gray-300 shadow-sm p-1 border text-right text-sm" placeholder="0" value="${esc(old[i] || '')}">
+                    </label>`).join('') : '';
+                box.querySelectorAll('input').forEach(i => i.addEventListener('input', updateBill));
+                document.getElementById('split-' + key + '-wrap').classList.toggle('hidden', customers.length < 2);
+            });
+        }
+        function getSplit(key, customers) {
+            return [...document.querySelectorAll('#split-' + key + ' input')].map((inp, i) => ({
+                c: customers[i], cents: Math.round((parseFloat(inp.value) || 0) * 100)
+            })).filter(x => x.c && x.cents > 0);
+        }
+        // a line with a per-person split takes its price from the split
+        function applySplit(key, amountEl, customers) {
+            const split = getSplit(key, customers);
+            if (split.length) amountEl.value = split.reduce((a, x) => a + x.cents, 0) / 100;
+            amountEl.readOnly = split.length > 0;
+            amountEl.classList.toggle('bg-gray-100', split.length > 0);
+            return split;
+        }
+        // who-pays-what box under a line on the bill; rows always add up to lineCents
+        function splitHtml(split, lineCents, symbol) {
+            const net = split.reduce((a, x) => a + x.cents, 0);
+            if (!net) return '';
+            let shown = split.map(x => net !== lineCents ? Math.round(x.cents * lineCents / net) : x.cents);   // +3% bill: grossed-up per person
+            shown[shown.length - 1] += lineCents - shown.reduce((a, b) => a + b, 0);
+            const rows = split.map((x, i) => `
+                <tr>
+                    <td class="border border-gray-200 px-3 py-1">${nameHtml(x.c)}</td>
+                    <td class="border border-gray-200 px-3 py-1 text-right font-semibold whitespace-nowrap">${symbol} ${fmtMoney(shown[i] / 100)}</td>
+                </tr>`).join('');
+            return `
+                <div class="mt-3 text-sm">
+                    <table class="border-collapse border border-gray-200 bg-gray-50">
+                        <thead>
+                            <tr class="text-xs text-gray-600">
+                                <th class="border border-gray-200 px-3 py-1 text-left font-semibold">ชื่อ (Name) 姓名</th>
+                                <th class="border border-gray-200 px-3 py-1 text-right font-semibold">จำนวนเงิน (Amount) 金额</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        }
+
         // ===== Travel fee: per-day breakdown (e.g. 24/11 1800+1800, 25/11 1800+1800, 27/11 700) =====
         function travelDayRowHtml() {
             return `
@@ -621,6 +708,7 @@
             const currencyType = document.getElementById('input-currency').value;
             const docNo = document.getElementById('input-doc-no').value;
             const customers = getCustomers();
+            renderSplits(customers);
             const single = customers.length <= 1 ? (customers[0] || {en:'',cn:'',pp:''}) : null;
             const enName = single ? single.en : '';
             const cnName = single ? single.cn : '';
@@ -717,6 +805,7 @@
 
             // Item 1: Service
             const serviceType = document.getElementById('input-service-type').value;
+            const serviceSplit = applySplit('service', document.getElementById('input-service-amount'), customers);
             const serviceAmount = parseFloat(document.getElementById('input-service-amount').value) || 0;
             if (serviceType !== 'none') {
                 const sData = serviceData[serviceType];
@@ -725,7 +814,7 @@
                         ${clientInfoHtml}
                     </div>
                 ` : '';
-                items.push({ title: sData.th_en, sub: sData.zh, extra: detailBox, amount: serviceAmount });
+                items.push({ title: sData.th_en, sub: sData.zh, extra: detailBox, amount: serviceAmount, split: serviceSplit });
             }
 
             // Item 2: Travel
@@ -735,22 +824,25 @@
             if (travelDays.length) {   // total comes from the daily breakdown
                 travelAmountEl.value = travelDays.reduce((a, d) => a + d.cents, 0) / 100;
             }
-            travelAmountEl.readOnly = travelDays.length > 0;
-            travelAmountEl.classList.toggle('bg-gray-100', travelDays.length > 0);
+            // per-person split sets the price too, unless the daily breakdown already does
+            const travelSplit = travelDays.length ? getSplit('travel', customers) : applySplit('travel', travelAmountEl, customers);
+            if (travelDays.length) { travelAmountEl.readOnly = true; travelAmountEl.classList.add('bg-gray-100'); }
             const travelAmount = parseFloat(travelAmountEl.value) || 0;
             if (travelType !== 'none') {
                 const tData = travelData[travelType];
-                items.push({ title: tData.th_en, sub: tData.zh, extra: '', amount: travelAmount, days: travelDays });
+                items.push({ title: tData.th_en, sub: tData.zh, extra: '', amount: travelAmount, days: travelDays, split: travelSplit });
             }
 
             // Item 3: Others
             const otherDescTh = document.getElementById('input-other-desc-th').value;
             const otherDescEn = document.getElementById('input-other-desc-en').value;
+            const otherSplit = applySplit('other', document.getElementById('input-other-amount'), customers);
             const otherAmount = parseFloat(document.getElementById('input-other-amount').value) || 0;
             if (otherDescTh !== '' || otherDescEn !== '') {
                 const combinedDesc = [otherDescTh, otherDescEn].filter(Boolean).join(' (');
                 const finalDesc = otherDescEn ? combinedDesc + ')' : combinedDesc;
-                items.push({ title: esc(finalDesc), sub: '其他服务 (Other Services)', extra: '', amount: otherAmount });
+                const preset = Object.values(otherPresets).find(o => o.th === otherDescTh.trim());   // ready-made wording keeps its Chinese line
+                items.push({ title: esc(finalDesc), sub: preset ? preset.zh : '其他服务 (Other Services)', extra: '', amount: otherAmount, split: otherSplit });
             }
 
             // Amounts in satang/fen to avoid rounding drift
@@ -778,6 +870,7 @@
                         <p class="text-sm text-gray-600 mt-1">${it.sub}</p>
                         ${it.extra}
                         ${it.days && it.days.length ? travelDaysHtml(it.days, showCents[i], currencySymbol) : ''}
+                        ${it.split && it.split.length && it.split.reduce((a, x) => a + x.cents, 0) === netCents[i] ? splitHtml(it.split, showCents[i], currencySymbol) : ''}
                     </td>
                     <td class="border border-gray-400 px-4 py-4 text-right font-bold text-lg align-top">
                         ${currencySymbol} ${fmtMoney(showCents[i] / 100)}
@@ -826,6 +919,14 @@
         document.getElementById('input-doc-type').addEventListener('change', generateDocNo);
         document.getElementById('input-date').addEventListener('change', generateDocNo);
         document.getElementById('btn-add-customer').addEventListener('click', () => addCustomerRow(true));
+        document.getElementById('input-other-preset').addEventListener('change', (e) => {
+            const o = otherPresets[e.target.value];
+            if (o) {
+                document.getElementById('input-other-desc-th').value = o.th;
+                document.getElementById('input-other-desc-en').value = o.en;
+            }
+            updateBill();
+        });
         document.getElementById('btn-add-travel-day').addEventListener('click', () => addTravelDayRow(true));
         document.getElementById('btn-regen').addEventListener('click', () => { commitDocNo(); generateDocNo(); });
 
